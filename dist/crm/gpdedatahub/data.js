@@ -1,6 +1,9 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.formatAction = void 0;
+// we can replace the promocode logig with this when we are sure no widgets use the old promocode logic
+// const promo = data.action.customFields.promocode?.toString() || config?.component?.sync?.promoCode;
+// if (promo) data.promo_code = promo;
 const formatAction = (queueAction, config) => {
     var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l;
     const data = queueAction;

@@ -2,6 +2,7 @@ import type { ActionMessageV2 } from "@proca/queue";
 import { CRM, CRMType, type handleResult, type ProcaCampaign } from "../crm.ts";
 import { loadEnv } from "../env.ts";
 import { fetchCampaign as procaCampaign } from "../proca.ts";
+import { string2map } from "../utils.ts";
 
 loadEnv();
 
@@ -36,8 +37,16 @@ type ANPersonPayload = {
   add_tags: string[];
 };
 
+// AN form per action page language, e.g. CRM_FORMS_BY_LANG=en=<id>&de=<id>
+const formsByLang = string2map(process.env.CRM_FORMS_BY_LANG || "");
+
+const formByLanguage = (message: ActionMessageV2): string | undefined => {
+  const lang = (message.actionPage.locale.split("_")[0] || "en").toLowerCase();
+  return formsByLang[lang];
+};
+
 const customizePersonAttrs = (message: ActionMessageV2, attrs: any) => {
-  switch (process.env.PROCA_USERNAME) {
+  switch (process.env.ORG) {
     case "greens": {
       const lang = message.actionPage.locale.split("_")[0].toLowerCase(); // en_GB → en
       attrs.custom_fields ||= {};
@@ -333,7 +342,9 @@ class ActionNetwork extends CRM {
 
       const f = test
         ? campaign.config.component?.sync?.test_form || testFormID || formID
-        : campaign.config.component?.sync?.form || formID;
+        : formByLanguage(message) ||
+          campaign.config.component?.sync?.form ||
+          formID;
 
       if (test && !campaign.config.component?.sync?.test_form && !testFormID) {
         console.warn(

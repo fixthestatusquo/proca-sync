@@ -12,6 +12,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const crm_ts_1 = require("../crm.js");
 const env_ts_1 = require("../env.js");
 const proca_ts_1 = require("../proca.js");
+const utils_ts_1 = require("../utils.js");
 (0, env_ts_1.loadEnv)();
 const url = process.env.CRM_URL;
 const token = process.env.CRM_API_TOKEN; // change!!
@@ -25,8 +26,14 @@ if (!url || !token) {
 if (!testToken) {
     console.error("Missing test credentials, defaulting to prod");
 }
+// AN form per action page language, e.g. CRM_FORMS_BY_LANG=en=<id>&de=<id>
+const formsByLang = (0, utils_ts_1.string2map)(process.env.CRM_FORMS_BY_LANG || "");
+const formByLanguage = (message) => {
+    const lang = (message.actionPage.locale.split("_")[0] || "en").toLowerCase();
+    return formsByLang[lang];
+};
 const customizePersonAttrs = (message, attrs) => {
-    switch (process.env.PROCA_USERNAME) {
+    switch (process.env.ORG) {
         case "greens": {
             const lang = message.actionPage.locale.split("_")[0].toLowerCase(); // en_GB → en
             attrs.custom_fields || (attrs.custom_fields = {});
@@ -206,7 +213,9 @@ class ActionNetwork extends crm_ts_1.CRM {
                     throw new Error("No person URI returned");
                 const f = test
                     ? ((_d = (_c = campaign.config.component) === null || _c === void 0 ? void 0 : _c.sync) === null || _d === void 0 ? void 0 : _d.test_form) || testFormID || formID
-                    : ((_f = (_e = campaign.config.component) === null || _e === void 0 ? void 0 : _e.sync) === null || _f === void 0 ? void 0 : _f.form) || formID;
+                    : formByLanguage(message) ||
+                        ((_f = (_e = campaign.config.component) === null || _e === void 0 ? void 0 : _e.sync) === null || _f === void 0 ? void 0 : _f.form) ||
+                        formID;
                 if (test && !((_h = (_g = campaign.config.component) === null || _g === void 0 ? void 0 : _g.sync) === null || _h === void 0 ? void 0 : _h.test_form) && !testFormID) {
                     console.warn("Test mode enabled but no test form configured – falling back to prod form");
                 }
