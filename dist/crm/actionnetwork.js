@@ -75,7 +75,7 @@ const adjustStatus = (personPayload, exists, contact) => {
 };
 const getHeaders = (test) => ({
     "Content-Type": "application/json",
-    "OSDI-API-Token": test && testToken ? testToken : token,
+    "OSDI-API-Token": test ? testToken : token,
 });
 class ActionNetwork extends crm_ts_1.CRM {
     constructor(opt) {
@@ -158,8 +158,10 @@ class ActionNetwork extends crm_ts_1.CRM {
         this.setTags = (tagNames, test) => __awaiter(this, void 0, void 0, function* () {
             var _a, _b;
             for (const tagName of tagNames) {
+                // cache per account
+                const key = `${test ? "test" : "prod"}:${tagName}`;
                 try {
-                    if (this.tagCache.has(tagName))
+                    if (this.tagCache.has(key))
                         continue;
                     // Try fetching the tag
                     const res = yield fetch(`${url}/tags?filter=name eq '${encodeURIComponent(tagName)}'`, {
@@ -181,7 +183,7 @@ class ActionNetwork extends crm_ts_1.CRM {
                         tag = yield createRes.json();
                     }
                     // Cache the tag
-                    this.tagCache.set(tagName, tag);
+                    this.tagCache.set(key, tag);
                 }
                 catch (err) {
                     throw new Error(`Error ensuring tag "${tagName}": ${err.message}`);
@@ -189,38 +191,43 @@ class ActionNetwork extends crm_ts_1.CRM {
             }
         });
         this.handleContact = (message) => __awaiter(this, void 0, void 0, function* () {
-            var _a, _b, _c, _d, _e, _f, _g, _h;
+            var _a, _b, _c, _d, _e, _f;
             const test = message.action.testing;
             console.log("Processing action:", message.action.id, "testing:", test);
             const campaign = yield this.fetchCampaign(message.campaign);
             if (this.verbose) {
                 console.log(JSON.stringify(message, null, 2));
             }
+            // the one place that picks the account: a test action goes to the test
+            // account only when both a test form and a test token are set
+            const testForm = ((_b = (_a = campaign.config.component) === null || _a === void 0 ? void 0 : _a.sync) === null || _b === void 0 ? void 0 : _b.test_form) || testFormID;
+            const useTest = test && !!testForm && !!testToken;
             try {
                 const tags = ["supporter", message.campaign.name];
-                yield this.setTags(tags, test);
+                yield this.setTags(tags, useTest);
                 const status = message.privacy.optIn ? "subscribed" : "unsubscribed";
                 const personPayload = actionToPerson(message, tags, status);
                 if (!message.privacy.optIn) {
-                    const exists = yield this.fetchContact(message.contact.email, test);
+                    const exists = yield this.fetchContact(message.contact.email, useTest);
                     // if supporter who opts-out exists and is subscribed, we do not unsubscribe them
                     if (exists)
                         adjustStatus(personPayload, exists, message.contact);
                 }
-                const contact = yield this.upsertContact(personPayload, test);
-                const personUri = (_b = (_a = contact === null || contact === void 0 ? void 0 : contact._links) === null || _a === void 0 ? void 0 : _a.self) === null || _b === void 0 ? void 0 : _b.href;
+                const contact = yield this.upsertContact(personPayload, useTest);
+                const personUri = (_d = (_c = contact === null || contact === void 0 ? void 0 : contact._links) === null || _c === void 0 ? void 0 : _c.self) === null || _d === void 0 ? void 0 : _d.href;
                 if (!personUri)
                     throw new Error("No person URI returned");
-                const f = test
-                    ? ((_d = (_c = campaign.config.component) === null || _c === void 0 ? void 0 : _c.sync) === null || _d === void 0 ? void 0 : _d.test_form) || testFormID || formID
+                const f = useTest
+                    ? testForm
                     : formByLanguage(message) ||
                         ((_f = (_e = campaign.config.component) === null || _e === void 0 ? void 0 : _e.sync) === null || _f === void 0 ? void 0 : _f.form) ||
                         formID;
-                if (test && !((_h = (_g = campaign.config.component) === null || _g === void 0 ? void 0 : _g.sync) === null || _h === void 0 ? void 0 : _h.test_form) && !testFormID) {
-                    console.warn("Test mode enabled but no test form configured – falling back to prod form");
+                console.log("Form ID:", f, "locale:", message.actionPage.locale);
+                if (test && !useTest) {
+                    console.warn("Test mode enabled but test form or test token missing – using prod form and prod token");
                 }
-                const form = yield this.fetchForm(f, test);
-                yield this.submitAction(form, personUri, message, test);
+                const form = yield this.fetchForm(f, useTest);
+                yield this.submitAction(form, personUri, message, useTest);
                 console.log("Submitted action:", message.action.id);
                 return true;
             }

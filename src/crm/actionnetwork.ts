@@ -125,7 +125,7 @@ const adjustStatus = (
 
 const getHeaders = (test: boolean) => ({
   "Content-Type": "application/json",
-  "OSDI-API-Token": test && testToken ? testToken : token,
+  "OSDI-API-Token": test ? testToken : token,
 });
 
 class ActionNetwork extends CRM {
@@ -271,8 +271,10 @@ class ActionNetwork extends CRM {
 
   setTags = async (tagNames: string[], test: boolean): Promise<void> => {
     for (const tagName of tagNames) {
+      // cache per account
+      const key = `${test ? "test" : "prod"}:${tagName}`;
       try {
-        if (this.tagCache.has(tagName)) continue;
+        if (this.tagCache.has(key)) continue;
 
         // Try fetching the tag
         const res = await fetch(
@@ -306,7 +308,7 @@ class ActionNetwork extends CRM {
         }
 
         // Cache the tag
-        this.tagCache.set(tagName, tag);
+        this.tagCache.set(key, tag);
       } catch (err: any) {
         throw new Error(`Error ensuring tag "${tagName}": ${err.message}`);
       }
@@ -324,35 +326,42 @@ class ActionNetwork extends CRM {
     if (this.verbose) {
       console.log(JSON.stringify(message, null, 2));
     }
+    // the one place that picks the account: a test action goes to the test
+    // account only when both a test form and a test token are set
+    const testForm = campaign.config.component?.sync?.test_form || testFormID;
+    const useTest = test && !!testForm && !!testToken;
+
     try {
       const tags = ["supporter", message.campaign.name];
-      await this.setTags(tags, test);
+      await this.setTags(tags, useTest);
       const status = message.privacy.optIn ? "subscribed" : "unsubscribed";
       const personPayload = actionToPerson(message, tags, status);
 
       if (!message.privacy.optIn) {
-        const exists = await this.fetchContact(message.contact.email, test);
+        const exists = await this.fetchContact(message.contact.email, useTest);
         // if supporter who opts-out exists and is subscribed, we do not unsubscribe them
         if (exists) adjustStatus(personPayload, exists, message.contact);
       }
 
-      const contact = await this.upsertContact(personPayload, test);
+      const contact = await this.upsertContact(personPayload, useTest);
       const personUri = contact?._links?.self?.href;
       if (!personUri) throw new Error("No person URI returned");
 
-      const f = test
-        ? campaign.config.component?.sync?.test_form || testFormID || formID
+      const f = useTest
+        ? testForm
         : formByLanguage(message) ||
           campaign.config.component?.sync?.form ||
           formID;
 
-      if (test && !campaign.config.component?.sync?.test_form && !testFormID) {
+      console.log("Form ID:", f, "locale:", message.actionPage.locale);
+
+      if (test && !useTest) {
         console.warn(
-          "Test mode enabled but no test form configured – falling back to prod form",
+          "Test mode enabled but test form or test token missing – using prod form and prod token",
         );
       }
-      const form = await this.fetchForm(f, test);
-      await this.submitAction(form, personUri, message, test);
+      const form = await this.fetchForm(f, useTest);
+      await this.submitAction(form, personUri, message, useTest);
       console.log("Submitted action:", message.action.id);
       return true;
     } catch (err: any) {
