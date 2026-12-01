@@ -353,8 +353,6 @@ class ActionNetwork extends CRM {
           campaign.config.component?.sync?.form ||
           formID;
 
-      console.log("Form ID:", f, "locale:", message.actionPage.locale);
-
       if (test && !useTest) {
         console.warn(
           "Test mode enabled but test form or test token missing – using prod form and prod token",
@@ -362,7 +360,14 @@ class ActionNetwork extends CRM {
       }
       const form = await this.fetchForm(f, useTest);
       await this.submitAction(form, personUri, message, useTest);
-      console.log("Submitted action:", message.action.id);
+      console.log(
+        "Submitted action:",
+        message.action.id,
+        "form:",
+        f,
+        "locale:",
+        message.actionPage.locale,
+      );
       return true;
     } catch (err: any) {
       console.error("Error handling contact/action:", err.message);

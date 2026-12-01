@@ -222,13 +222,12 @@ class ActionNetwork extends crm_ts_1.CRM {
                     : formByLanguage(message) ||
                         ((_f = (_e = campaign.config.component) === null || _e === void 0 ? void 0 : _e.sync) === null || _f === void 0 ? void 0 : _f.form) ||
                         formID;
-                console.log("Form ID:", f, "locale:", message.actionPage.locale);
                 if (test && !useTest) {
                     console.warn("Test mode enabled but test form or test token missing – using prod form and prod token");
                 }
                 const form = yield this.fetchForm(f, useTest);
                 yield this.submitAction(form, personUri, message, useTest);
-                console.log("Submitted action:", message.action.id);
+                console.log("Submitted action:", message.action.id, "form:", f, "locale:", message.actionPage.locale);
                 return true;
             }
             catch (err) {
