@@ -39,7 +39,6 @@ class gpdedatahubCRM extends crm_ts_1.CRM {
                     camp.config = (0, utils_ts_1.deepMerge)(camp.config, { component: variant.component });
                 else
                     console.error("utm_content isn't a variant in config.component.test");
-                console.log("AB TEST variant", variant.name, camp.config.component.sync);
             }
             console.log("Taken from the queue", message.action.id, "test:", message.action.testing);
             const actionPayload = (0, data_ts_1.formatAction)(message, camp.config);
