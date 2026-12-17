@@ -15,7 +15,9 @@ type ProcaResponse = {
 
 // Retry transient failures (API restarting, proxy reload, dropped connection)
 // so a short blip doesn't fail the message.
-// NOTE: Safe only for idempotent calls, if we ever introduce mutations, we shouldpass { retry: false }.
+// NOTE: Safe only for idempotent calls!!
+// It is unlikely we will have mutations,
+// but just in case retry is disabled for them (line 136)
 //
 // What happens when something fails:
 //
@@ -131,7 +133,7 @@ export async function graphQL(
         }),
       },
       operation || "",
-      options.retry !== false,
+      options.retry ?? !/^\s*mutation\b/.test(query),
     );
     if (!res.ok) {
       return {

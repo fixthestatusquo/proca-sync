@@ -12,8 +12,10 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.fetchCampaign = exports.fetchWidget = void 0;
 exports.graphQL = graphQL;
 // Retry transient failures (API restarting, proxy reload, dropped connection)
-// so a short blip doesn't fail the message. Only safe for idempotent calls:
-// queries are, mutations should pass { retry: false }.
+// so a short blip doesn't fail the message.
+// Only queries are retried: they're read-only, so repeating them is safe.
+// Mutations are not retried by default (one that timed out may already have
+// run, a retry could run it twice). Override with { retry: true | false }.
 //
 // What happens when something fails:
 //
@@ -45,7 +47,6 @@ const isTransientError = (error) => {
     const code = ((_a = error === null || error === void 0 ? void 0 : error.cause) === null || _a === void 0 ? void 0 : _a.code) || (error === null || error === void 0 ? void 0 : error.code);
     if (code && (RETRY_CODES.has(code) || code.startsWith("UND_ERR_")))
         return true;
-    // undici wraps every network failure in TypeError("fetch failed")
     return error instanceof TypeError && error.message === "fetch failed";
 };
 const retryDelay = (attempt, res) => {
@@ -87,6 +88,7 @@ const fetchWithRetry = (url, init, operation, retry) => __awaiter(void 0, void 0
 //export const graphQL: Promise<ProcaResponse> = async (operation, query, options) => {
 function graphQL(operation, query, options) {
     return __awaiter(this, void 0, void 0, function* () {
+        var _a;
         if (!options)
             options = {};
         if (!options.apiUrl)
@@ -113,7 +115,7 @@ function graphQL(operation, query, options) {
                     operationName: operation || "",
                     extensions: options.extensions,
                 }),
-            }, operation || "", options.retry !== false);
+            }, operation || "", (_a = options.retry) !== null && _a !== void 0 ? _a : !/^\s*mutation\b/.test(query));
             if (!res.ok) {
                 return {
                     errors: [{ message: `network error #${res.status}` }],
