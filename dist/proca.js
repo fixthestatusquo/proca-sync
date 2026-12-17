@@ -11,6 +11,79 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.fetchCampaign = exports.fetchWidget = void 0;
 exports.graphQL = graphQL;
+// Retry transient failures (API restarting, proxy reload, dropped connection)
+// so a short blip doesn't fail the message. Only safe for idempotent calls:
+// queries are, mutations should pass { retry: false }.
+//
+// What happens when something fails:
+//
+// | What fails                     | Handled by                            | Result                       |
+// |--------------------------------|---------------------------------------|------------------------------|
+// | Proca API blip (502, timeout)  | retry below (~15s)                    | message succeeds, no restart |
+// | Proca API down for longer      | @proca/queue dead-letters it,         | retried later                |
+// |                                | fail queue TTL sends it back          |                              |
+// | RabbitMQ down / reconnecting   | rabbitmq-client auto-reconnect        | waits (1s..30s), no crash    |
+// | Channel broken mid-message     | @proca/queue >= 7.1.1 exits(1),       | unacked message redelivered  |
+// |                                | systemd restarts (Restart=always)     |                              |
+const MAX_ATTEMPTS = 5; // waits 1s, 2s, 4s, 8s between attempts (~15s)
+const REQUEST_TIMEOUT = 15000;
+const MAX_RETRY_AFTER = 30000;
+const RETRY_STATUS = new Set([408, 429, 500, 502, 503, 504]);
+const RETRY_CODES = new Set([
+    "ECONNRESET",
+    "ECONNREFUSED",
+    "ETIMEDOUT",
+    "ENOTFOUND",
+    "EAI_AGAIN",
+    "EPIPE",
+]);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const isTransientError = (error) => {
+    var _a;
+    if ((error === null || error === void 0 ? void 0 : error.name) === "TimeoutError" || (error === null || error === void 0 ? void 0 : error.name) === "AbortError")
+        return true;
+    const code = ((_a = error === null || error === void 0 ? void 0 : error.cause) === null || _a === void 0 ? void 0 : _a.code) || (error === null || error === void 0 ? void 0 : error.code);
+    if (code && (RETRY_CODES.has(code) || code.startsWith("UND_ERR_")))
+        return true;
+    // undici wraps every network failure in TypeError("fetch failed")
+    return error instanceof TypeError && error.message === "fetch failed";
+};
+const retryDelay = (attempt, res) => {
+    const retryAfter = res === null || res === void 0 ? void 0 : res.headers.get("retry-after");
+    if (retryAfter) {
+        const seconds = Number(retryAfter);
+        const ms = Number.isNaN(seconds)
+            ? Date.parse(retryAfter) - Date.now()
+            : seconds * 1000;
+        if (ms > 0)
+            return Math.min(ms, MAX_RETRY_AFTER);
+    }
+    const base = 1000 * 2 ** (attempt - 1);
+    return Math.round(base * (0.8 + Math.random() * 0.4)); // ±20% jitter
+};
+// returns the last response (ok or not), throws the last error if the network kept failing
+const fetchWithRetry = (url, init, operation, retry) => __awaiter(void 0, void 0, void 0, function* () {
+    var _a;
+    const attempts = retry ? MAX_ATTEMPTS : 1;
+    for (let attempt = 1;; attempt++) {
+        let res;
+        let reason;
+        try {
+            res = yield fetch(url, Object.assign(Object.assign({}, init), { signal: AbortSignal.timeout(REQUEST_TIMEOUT) }));
+            if (res.ok || !RETRY_STATUS.has(res.status) || attempt >= attempts)
+                return res;
+            reason = `network error #${res.status}`;
+        }
+        catch (error) {
+            if (!isTransientError(error) || attempt >= attempts)
+                throw error;
+            reason = ((_a = error === null || error === void 0 ? void 0 : error.cause) === null || _a === void 0 ? void 0 : _a.code) || (error === null || error === void 0 ? void 0 : error.name) || String(error);
+        }
+        const delay = retryDelay(attempt, res);
+        console.warn(`graphQL ${operation}: ${reason}, retry ${attempt}/${attempts - 1} in ${Math.round(delay / 100) / 10}s`);
+        yield sleep(delay);
+    }
+});
 //export const graphQL: Promise<ProcaResponse> = async (operation, query, options) => {
 function graphQL(operation, query, options) {
     return __awaiter(this, void 0, void 0, function* () {
@@ -30,7 +103,7 @@ function graphQL(operation, query, options) {
         }
         // console.debug("graphql: ", query, options.variables)
         try {
-            const res = yield fetch(options.apiUrl, {
+            const res = yield fetchWithRetry(options.apiUrl, {
                 method: "POST",
                 referrerPolicy: "no-referrer-when-downgrade",
                 headers: headers,
@@ -40,7 +113,7 @@ function graphQL(operation, query, options) {
                     operationName: operation || "",
                     extensions: options.extensions,
                 }),
-            });
+            }, operation || "", options.retry !== false);
             if (!res.ok) {
                 return {
                     errors: [{ message: `network error #${res.status}` }],
