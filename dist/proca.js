@@ -13,9 +13,9 @@ exports.fetchCampaign = exports.fetchWidget = void 0;
 exports.graphQL = graphQL;
 // Retry transient failures (API restarting, proxy reload, dropped connection)
 // so a short blip doesn't fail the message.
-// Only queries are retried: they're read-only, so repeating them is safe.
-// Mutations are not retried by default (one that timed out may already have
-// run, a retry could run it twice). Override with { retry: true | false }.
+// NOTE: Safe only for idempotent calls!!
+// It is unlikely we will have mutations,
+// but just in case retry is disabled for them (line 136)
 //
 // What happens when something fails:
 //
